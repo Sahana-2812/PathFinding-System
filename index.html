@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>8×8 Pathfinding Visualizer - Animated</title>
+<style>
+  body {
+    font-family: 'Segoe UI', sans-serif;
+    margin: 0;
+    text-align: center;
+    padding: 20px;
+    background: linear-gradient(-45deg, #fce4ec, #f8bbd0, #f48fb1, #f06292);
+    background-size: 400% 400%;
+    animation: gradientAnimation 12s ease infinite;
+    color: #333;
+    min-height: 100vh;
+  }
+
+  @keyframes gradientAnimation {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  h2 {
+    margin-bottom: 10px;
+    color: #1976d2;
+  }
+
+  p {
+    margin-top: 0;
+    font-size: 14px;
+  }
+
+  #grid {
+    display: grid;
+    grid-template-columns: repeat(8, 45px);
+    grid-template-rows: repeat(8, 45px);
+    gap: 4px;
+    justify-content: center;
+    margin: 30px auto;
+  }
+
+  .cell {
+    width: 45px;
+    height: 45px;
+    background: #e0e0e0;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    transition: background-color 0.3s ease;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+    cursor: pointer;
+  }
+
+  .cell:hover {
+    background-color: #d6d6d6;
+  }
+
+  .start { background-color: #4caf50 !important; }
+  .end { background-color: #f44336 !important; }
+  .wall { background-color: #212121 !important; }
+  .visited { background-color: #81d4fa; }
+  .path { background-color: #ffb74d; }
+
+  .buttons {
+    margin-top: 10px;
+  }
+
+  button {
+    padding: 10px 16px;
+    margin: 6px;
+    font-size: 14px;
+    border: none;
+    border-radius: 4px;
+    background: #1976d2;
+    color: white;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  button:hover {
+    background: #1565c0;
+  }
+
+  #efficiencyResult {
+    margin-top: 10px;
+    font-weight: bold;
+    font-size: 16px;
+    color: #1976d2;
+    min-height: 22px;
+  }
+</style>
+</head>
+<body>
+
+<h2>8×8 Pathfinding Visualizer</h2>
+<p>Click cells to set: <strong>Start → End → Walls</strong></p>
+
+<div id="grid"></div>
+
+<div class="buttons">
+  <button onclick="runDFS()">Run DFS</button>
+  <button onclick="runBFS()">Run BFS</button>
+  <button onclick="runAStar()">Run A*</button>
+  <button onclick="resetGrid()">Reset Grid</button>
+</div>
+
+<div id="efficiencyResult"></div>
+
+<script>
+  const gridSize = 8;
+  const grid = document.getElementById('grid');
+  let cells = [];
+  let mode = 'start';  // Modes: 'start' -> 'end' -> 'wall'
+  let startCell = null;
+  let endCell = null;
+
+  function createGrid() {
+    grid.innerHTML = '';
+    cells = [];
+    mode = 'start';
+    startCell = null;
+    endCell = null;
+    document.getElementById('efficiencyResult').textContent = '';
+    clearVisitedAndPath();
+
+    for (let r = 0; r < gridSize; r++) {
+      const row = [];
+      for (let c = 0; c < gridSize; c++) {
+        const cell = document.createElement('div');
+        cell.classList.add('cell');
+        cell.dataset.row = r;
+        cell.dataset.col = c;
+        cell.addEventListener('click', onCellClick);
+        grid.appendChild(cell);
+        row.push(cell);
+      }
+      cells.push(row);
+    }
+  }
+
+  function onCellClick(e) {
+    const cell = e.target;
+    if (mode === 'start') {
+      if (startCell) startCell.classList.remove('start');
+      startCell = cell;
+      startCell.classList.remove('end', 'wall', 'visited', 'path');
+      startCell.classList.add('start');
+      mode = 'end';
+    } else if (mode === 'end') {
+      if (endCell) endCell.classList.remove('end');
+      if (cell === startCell) return; // can't set end same as start
+      endCell = cell;
+      endCell.classList.remove('start', 'wall', 'visited', 'path');
+      endCell.classList.add('end');
+      mode = 'wall';
+    } else if (mode === 'wall') {
+      if (cell === startCell || cell === endCell) return;
+      cell.classList.toggle('wall');
+    }
+  }
+
+  function clearVisitedAndPath() {
+    for (const row of cells) {
+      for (const cell of row) {
+        cell.classList.remove('visited', 'path');
+      }
+    }
+  }
+
+  function getNeighbors(cell) {
+    const neighbors = [];
+    const r = parseInt(cell.dataset.row);
+    const c = parseInt(cell.dataset.col);
+    const directions = [
+      [1, 0], [-1, 0], [0, 1], [0, -1]
+    ];
+
+    for (const [dr, dc] of directions) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr >= 0 && nr < gridSize && nc >= 0 && nc < gridSize) {
+        const neighbor = cells[nr][nc];
+        if (!neighbor.classList.contains('wall')) {
+          neighbors.push(neighbor);
+        }
+      }
+    }
+    return neighbors;
+  }
+
+  function animateTraversal(visitOrder, cameFrom, endCell, callback) {
+    let i = 0;
+    function step() {
+      if (i === visitOrder.length) {
+        animatePath(cameFrom, endCell, callback);
+        return;
+      }
+      const cell = visitOrder[i];
+      if (cell !== startCell && cell !== endCell) {
+        cell.classList.add('visited');
+      }
+      i++;
+      setTimeout(step, 30);
+    }
+    step();
+  }
+
+  function animatePath(cameFrom, current, callback) {
+    const path = [];
+    while (cameFrom.has(current)) {
+      current = cameFrom.get(current);
+      if (current !== startCell) path.push(current);
+    }
+    let i = path.length - 1;
+    function step() {
+      if (i < 0) {
+        if (callback) callback();
+        return;
+      }
+      path[i].classList.remove('visited');
+      path[i].classList.add('path');
+      i--;
+      setTimeout(step, 50);
+    }
+    step();
+  }
+
+  // DFS (iterative)
+  function dfs() {
+    const stack = [startCell];
+    const visited = new Set();
+    const cameFrom = new Map();
+    const visitOrder = [];
+
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (visited.has(current)) continue;
+      visited.add(current);
+      visitOrder.push(current);
+
+      if (current === endCell) break;
+
+      const neighbors = getNeighbors(current);
+      for (let i = neighbors.length - 1; i >= 0; i--) { // stack reverse order
+        const neighbor = neighbors[i];
+        if (!visited.has(neighbor)) {
+          stack.push(neighbor);
+          if (!cameFrom.has(neighbor)) cameFrom.set(neighbor, current);
+        }
+      }
+    }
+
+    return { cameFrom, visitOrder };
+  }
+
+  // BFS
+  function bfs() {
+    const queue = [startCell];
+    const visited = new Set();
+    const cameFrom = new Map();
+    const visitOrder = [];
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (visited.has(current)) continue;
+      visited.add(current);
+      visitOrder.push(current);
+
+      if (current === endCell) break;
+
+      for (const neighbor of getNeighbors(current)) {
+        if (!visited.has(neighbor) && !queue.includes(neighbor)) {
+          queue.push(neighbor);
+          if (!cameFrom.has(neighbor)) cameFrom.set(neighbor, current);
+        }
+      }
+    }
+
+    return { cameFrom, visitOrder };
+  }
+
+  // A* helper
+  function heuristic(a, b) {
+    const ar = parseInt(a.dataset.row);
+    const ac = parseInt(a.dataset.col);
+    const br = parseInt(b.dataset.row);
+    const bc = parseInt(b.dataset.col);
+    return Math.abs(ar - br) + Math.abs(ac - bc);
+  }
+
+  class MinHeap {
+    constructor() {
+      this.heap = [];
+    }
+    push(node, priority) {
+      this.heap.push({ node, priority });
+      this.bubbleUp();
+    }
+    pop() {
+      if (this.heap.length === 0) return null;
+      const top = this.heap[0];
+      const end = this.heap.pop();
+      if (this.heap.length > 0) {
+        this.heap[0] = end;
+        this.bubbleDown();
+      }
+      return top.node;
+    }
+    bubbleUp() {
+      let idx = this.heap.length - 1;
+      const element = this.heap[idx];
+      while (idx > 0) {
+        const parentIdx = Math.floor((idx - 1) / 2);
+        const parent = this.heap[parentIdx];
+        if (element.priority >= parent.priority) break;
+        this.heap[parentIdx] = element;
+        this.heap[idx] = parent;
+        idx = parentIdx;
+      }
+    }
+    bubbleDown() {
+      let idx = 0;
+      const length = this.heap.length;
+      const element = this.heap[0];
+      while (true) {
+        let leftIdx = 2 * idx + 1;
+        let rightIdx = 2 * idx + 2;
+        let swap = null;
+        if (leftIdx < length) {
+          if (this.heap[leftIdx].priority < element.priority) swap = leftIdx;
+        }
+        if (rightIdx < length) {
+          if ((swap === null && this.heap[rightIdx].priority < element.priority) ||
+              (swap !== null && this.heap[rightIdx].priority < this.heap[leftIdx].priority)) {
+            swap = rightIdx;
+          }
+        }
+        if (swap === null) break;
+        this.heap[idx] = this.heap[swap];
+        this.heap[swap] = element;
+        idx = swap;
+      }
+    }
+    isEmpty() {
+      return this.heap.length === 0;
+    }
+  }
+
+  // A* Search WITHOUT animation, directly show path
+  function aStarSearch() {
+    const openSet = new MinHeap();
+    openSet.push(startCell, 0);
+
+    const cameFrom = new Map();
+
+    const gScore = new Map();
+    const fScore = new Map();
+
+    for (const row of cells) {
+      for (const cell of row) {
+        gScore.set(cell, Infinity);
+        fScore.set(cell, Infinity);
+      }
+    }
+
+    gScore.set(startCell, 0);
+    fScore.set(startCell, heuristic(startCell, endCell));
+
+    const openSetHash = new Set([startCell]);
+
+    while (!openSet.isEmpty()) {
+      const current = openSet.pop();
+      openSetHash.delete(current);
+
+      if (current === endCell) break;
+
+      for (const neighbor of getNeighbors(current)) {
+        const tentativeG = gScore.get(current) + 1;
+
+        if (tentativeG < gScore.get(neighbor)) {
+          cameFrom.set(neighbor, current);
+          gScore.set(neighbor, tentativeG);
+          const f = tentativeG + heuristic(neighbor, endCell);
+          fScore.set(neighbor, f);
+
+          if (!openSetHash.has(neighbor)) {
+            openSet.push(neighbor, f);
+            openSetHash.add(neighbor);
+          }
+        }
+      }
+    }
+
+    return { cameFrom };
+  }
+
+  function showPathDirectly(cameFrom, endCell) {
+    let current = endCell;
+    const path = [];
+
+    while (cameFrom.has(current)) {
+      current = cameFrom.get(current);
+      if (current !== startCell) path.push(current);
+    }
+
+    path.forEach(cell => {
+      cell.classList.remove('visited');
+      cell.classList.add('path');
+    });
+  }
+
+  // General runner for DFS and BFS (with animation)
+  function runAlgorithm(algorithmFn) {
+    if (!startCell || !endCell) {
+      alert('Please set both Start and End cells!');
+      return;
+    }
+    clearVisitedAndPath();
+    document.getElementById('efficiencyResult').textContent = '';
+
+    const { cameFrom, visitOrder } = algorithmFn();
+
+    animateTraversal(visitOrder, cameFrom, endCell, () => {
+      // After animation, show efficiency message
+      document.getElementById('efficiencyResult').textContent = 'DFS and BFS visualize traversal step-by-step, but A* is more efficient.';
+    });
+  }
+
+  // Runner for A* (no animation, show path directly)
+  function runAStar() {
+    if (!startCell || !endCell) {
+      alert('Please set both Start and End cells!');
+      return;
+    }
+    clearVisitedAndPath();
+    document.getElementById('efficiencyResult').textContent = '';
+
+    const { cameFrom } = aStarSearch();
+    showPathDirectly(cameFrom, endCell);
+
+    document.getElementById('efficiencyResult').textContent = 'A* is efficient and finds shortest path instantly without animation.';
+  }
+
+  function runDFS() {
+    runAlgorithm(dfs);
+  }
+
+  function runBFS() {
+    runAlgorithm(bfs);
+  }
+
+  function resetGrid() {
+    createGrid();
+    document.getElementById('efficiencyResult').textContent = '';
+  }
+
+  // Initialize grid on page load
+  createGrid();
+</script>
+
+</body>
+</html>
